@@ -1,0 +1,15 @@
+
+{
+  "name": "terabox-telegram-miniapp",
+  "version": "1.0.0",
+  "description": "Telegram TeraBox Video Player and Downloader",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "axios": "^1.7.9",
+    "dotenv": "^16.4.7"
+  }
+}
