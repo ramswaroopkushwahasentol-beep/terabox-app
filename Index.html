@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#111827" />
+  <title>TeraBox Downloader</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <style>
+    :root { color-scheme: dark; --bg:#0b1220; --panel:#151f31; --panel2:#202c40; --muted:#9aa9bd; --blue:#5145e5; --green:#079669; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; padding:22px 16px 36px; background:radial-gradient(circle at top,#1d2b4a 0,#0b1220 48%); color:#f8fafc; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+    .wrap { width:100%; max-width:520px; margin:0 auto; }
+    header { display:flex; align-items:center; gap:12px; margin:8px 0 24px; }
+    .logo { width:46px; height:46px; display:grid; place-items:center; border-radius:14px; background:linear-gradient(135deg,#6557ff,#3730a3); font-size:24px; font-weight:800; }
+    h1 { margin:0; font-size:20px; letter-spacing:-.4px; }
+    .sub { margin:3px 0 0; color:#a5b4fc; font-size:12px; }
+    .status { margin-left:auto; color:#86efac; background:#123629; border:1px solid #1c6045; padding:6px 9px; border-radius:20px; font-size:11px; }
+    .card { background:rgba(21,31,49,.96); border:1px solid #2a3951; border-radius:20px; padding:18px; margin-bottom:16px; box-shadow:0 14px 35px #0003; }
+    .card h2 { font-size:16px; margin:0 0 13px; }
+    label { display:block; color:#cbd5e1; font-size:13px; margin:0 0 8px; }
+    input { width:100%; padding:15px 14px; border:1px solid #43516a; outline:none; border-radius:12px; color:white; background:#0e1727; font-size:14px; }
+    input:focus { border-color:#8177ff; box-shadow:0 0 0 3px #5145e533; }
+    button, .action { border:0; border-radius:12px; padding:14px 16px; color:white; font-size:14px; font-weight:700; text-align:center; text-decoration:none; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:8px; }
+    button { width:100%; margin-top:12px; background:linear-gradient(135deg,#6255f4,#4338ca); }
+    button:disabled { opacity:.6; cursor:wait; }
+    .hint { color:var(--muted); font-size:12px; line-height:1.5; margin:10px 2px 0; }
+    .error { display:none; margin-top:12px; padding:11px 12px; border-radius:10px; color:#fecaca; background:#451a24; font-size:13px; line-height:1.45; }
+    .video-box { overflow:hidden; border-radius:14px; background:#030712; aspect-ratio:16/9; display:grid; place-items:center; }
+    video { display:none; width:100%; height:100%; background:#000; object-fit:contain; }
+    .empty { text-align:center; color:#aab6c8; font-size:13px; }
+    .empty .play { font-size:38px; display:block; margin-bottom:7px; color:white; }
+    .details { margin:14px 0 12px; }
+    .filename { font-size:15px; font-weight:700; overflow-wrap:anywhere; }
+    .meta { display:flex; justify-content:space-between; gap:10px; color:#9eacc0; font-size:12px; margin-top:7px; }
+    .actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+    .play-btn { background:#5145e5; }
+    .download-btn { background:#07865f; }
+    .action.disabled { opacity:.45; pointer-events:none; }
+    .foot { text-align:center; color:#77869c; font-size:11px; padding:8px; }
+    .spinner { width:15px; height:15px; border:2px solid #ffffff66; border-top-color:white; border-radius:50%; display:inline-block; animation:spin .7s linear infinite; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div class="logo">T</div>
+      <div>
+        <h1>TeraBox Downloader</h1>
+        <p class="sub">Video Player &amp; Downloader</p>
+      </div>
+      <span class="status">● Ready</span>
+    </header>
+
+    <section class="card">
+      <h2>Paste Your TeraBox Link</h2>
+      <form id="linkForm">
+        <label for="teraboxUrl">TeraBox share URL</label>
+        <input id="teraboxUrl" type="url" placeholder="https://1024terabox.com/s/..." autocomplete="url" required />
+        <button id="getBtn" type="submit">Get Video</button>
+      </form>
+      <p class="hint">Paste a public share link that you are allowed to access. The app will look up the video details.</p>
+      <div class="error" id="errorBox" role="alert"></div>
+    </section>
+
+    <section class="card" id="resultCard">
+      <h2>Video Preview</h2>
+      <div class="video-box">
+        <div class="empty" id="emptyState"><span class="play">▶</span>Your video will appear here</div>
+        <video id="player" controls playsinline preload="metadata"></video>
+      </div>
+      <div class="details">
+        <div class="filename" id="fileName">No video selected</div>
+        <div class="meta"><span id="quality">Quality: —</span><span id="format">Format: —</span></div>
+      </div>
+      <div class="actions">
+        <button class="play-btn" id="playBtn" type="button" disabled>▶ Play Video</button>
+        <a class="action download-btn disabled" id="downloadBtn" href="#" target="_blank" rel="noopener">⬇ Download</a>
+      </div>
+      <p class="hint">If playback is unsupported by your browser, use the download link when available.</p>
+    </section>
+
+    <div class="foot">Powered by your TeraBox API connection</div>
+  </main>
+
+  <script>
+    // The Mini App can also run in a normal browser while you develop it.
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+
+    const form = document.getElementById('linkForm');
+    const input = document.getElementById('teraboxUrl');
+    const getBtn = document.getElementById('getBtn');
+    const errorBox = document.getElementById('errorBox');
+    const player = document.getElementById('player');
+    const emptyState = document.getElementById('emptyState');
+    const fileName = document.getElementById('fileName');
+    const quality = document.getElementById('quality');
+    const format = document.getElementById('format');
+    const playBtn = document.getElementById('playBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    let hlsInstance = null;
+
+    function showError(message) {
+      errorBox.textContent = message;
+      errorBox.style.display = 'block';
+    }
+    function clearError() {
+      errorBox.textContent = '';
+      errorBox.style.display = 'none';
+    }
+    function firstValue(obj, keys) {
+      for (const key of keys) {
+        const value = obj && obj[key];
+        if (typeof value === 'string' && value.trim()) return value;
+      }
+      return '';
+    }
+    function resetResult() {
+      player.pause();
+      if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
+      player.removeAttribute('src');
+      player.load();
+      player.style.display = 'none';
+      emptyState.style.display = 'block';
+      fileName.textContent = 'No video selected';
+      quality.textContent = 'Quality: —';
+      format.textContent = 'Format: —';
+      playBtn.disabled = true;
+      downloadBtn.href = '#';
+      downloadBtn.classList.add('disabled');
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      clearError();
+      resetResult();
+
+      const shareUrl = input.value.trim();
+      let parsed;
+      try { parsed = new URL(shareUrl); }
+      catch { showError('Please enter a valid TeraBox share URL.'); return; }
+
+      const host = parsed.hostname.toLowerCase();
+      if (!/(^|\.)terabox\.com$/.test(host) && !/(^|\.)1024terabox\.com$/.test(host) && !/(^|\.)teraboxapp\.com$/.test(host)) {
+        showError('Please use a supported TeraBox share link.');
+        return;
+      }
+
+      getBtn.disabled = true;
+      getBtn.innerHTML = '<span class="spinner"></span> Getting video...';
+
+      try {
+        // Your Replit backend must expose this endpoint and return the fields below.
+        const response = await fetch('/api/resolve?url=' + encodeURIComponent(shareUrl), {
+          method: 'GET',
+          headers: { 'Accept': 'application/json' }
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || result.success === false || result.status === false || result.error) {
+          const message = (result.error && (result.error.message || result.error)) || result.message || 'Could not resolve this link. Check your API connection.';
+          throw new Error(typeof message === 'string' ? message : 'Could not resolve this link.');
+        }
+
+        const data = result.data && typeof result.data === 'object' ? result.data : result;
+        const streamUrl = firstValue(data, ['stream_url', 'fast_stream_url', 'video_url', 'play_url', 'url']);
+        const downloadUrl = firstValue(data, ['normal_dlink', 'download_url', 'dlink', 'direct_download_url']);
+        const name = firstValue(data, ['file_name', 'filename', 'name', 'title']) || 'TeraBox Video';
+        const thumb = firstValue(data, ['thumbnail', 'thumb', 'cover']);
+        const qualityText = firstValue(data, ['quality', 'resolution']) || '480p';
+        const formatText = firstValue(data, ['format', 'type']) || 'MP4';
+
+        if (!streamUrl && !downloadUrl) {
+          throw new Error('API response received, but no stream or download URL was found. Backend field mapping is needed.');
+        }
+
+        fileName.textContent = name;
+        quality.textContent = 'Quality: ' + qualityText;
+        format.textContent = 'Format: ' + formatText;
+
+        if (streamUrl) {
+          if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
+          if (streamUrl.includes('.m3u8') && window.Hls && Hls.isSupported()) {
+            hlsInstance = new Hls();
+            hlsInstance.loadSource(streamUrl);
+            hlsInstance.attachMedia(player);
+          } else {
+            player.src = streamUrl;
+          }
+          if (thumb) player.poster = thumb;
+          player.style.display = 'block';
+          emptyState.style.display = 'none';
+          playBtn.disabled = false;
+        }
+        if (downloadUrl) {
+          downloadBtn.href = downloadUrl;
+          downloadBtn.classList.remove('disabled');
+        }
+      } catch (error) {
+        showError(error.message || 'Something went wrong. Please try again.');
+      } finally {
+        getBtn.disabled = false;
+        getBtn.textContent = 'Get Video';
+      }
+    });
+
+    playBtn.addEventListener('click', async () => {
+      if (!player.src) return;
+      try { await player.play(); }
+      catch { showError('Video could not start. Try pressing Play on the video player or use Download.'); }
+    });
+  </script>
+</body>
+</html>
