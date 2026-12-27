@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const express = require("express");
@@ -107,8 +106,77 @@ app.get("/api/resolve", async (req, res) => {
       response.status
     );
 
-    // Return API response to frontend
-    return res.status(200).json(response.data);
+    // Debugging ke liye raw response log karein
+    console.log("Raw API Response:", JSON.stringify(response.data, null, 2));
+
+    // xAPIverse response se files nikaalein
+    const data = response.data || {};
+    const list = data.list || data.files || [];
+
+    if (!list.length) {
+      return res.status(200).json({
+        status: false,
+        success: false,
+        message: "API response received, but no files found in list.",
+        raw: data
+      });
+    }
+
+    // Pehli file ko map karein (agar multiple files hain toh frontend adjust karein)
+    const file = list[0];
+
+    // Download URL nikaalein
+    const downloadUrl =
+      file.normal_dlink ||
+      file.zip_dlink ||
+      file.dlink ||
+      file.download_url ||
+      null;
+
+    // Streaming URL nikaalein (fast_stream_url object ho sakta hai)
+    let streamingUrl = null;
+
+    if (file.fast_stream_url) {
+      if (typeof file.fast_stream_url === "string") {
+        streamingUrl = file.fast_stream_url;
+      } else if (typeof file.fast_stream_url === "object") {
+        // 720p ko preference dein, warna pehla available stream lein
+        streamingUrl =
+          file.fast_stream_url["720p"] ||
+          file.fast_stream_url["480p"] ||
+          Object.values(file.fast_stream_url)[0] ||
+          null;
+      }
+    }
+
+    // Agar streaming URL nahi mila toh download URL ko stream ke roop mein use karein
+    if (!streamingUrl) {
+      streamingUrl = downloadUrl;
+    }
+
+    // Agar dono hi nahi mile toh error return karein
+    if (!downloadUrl && !streamingUrl) {
+      return res.status(200).json({
+        status: false,
+        success: false,
+        message: "API response received, but no stream or download URL was found. Backend field mapping is needed.",
+        raw: data
+      });
+    }
+
+    // Frontend ke liye clean response return karein
+    return res.status(200).json({
+      status: true,
+      success: true,
+      file_name: file.name || file.file_name || "video.mp4",
+      size: file.size_formatted || file.size || "",
+      download_url: downloadUrl,
+      streaming_url: streamingUrl,
+      // Agar frontend ko quality/format chahiye toh add karein
+      quality: "720p",
+      format: "mp4",
+      raw: data
+    });
 
   } catch (error) {
     console.error("TeraBox API Error:", {
@@ -116,8 +184,6 @@ app.get("/api/resolve", async (req, res) => {
       status: error.response?.status || null,
       data: error.response?.data || null
     });
-
-    const upstreamStatus = error.response?.status;
 
     return res.status(502).json({
       status: false,
