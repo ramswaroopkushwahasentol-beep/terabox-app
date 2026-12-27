@@ -34,11 +34,12 @@ app.get("/api", (req, res) => {
   });
 });
 
-// Resolve TeraBox link
+// ---------------------------------------------------------
+// 1. Resolve TeraBox link
+// ---------------------------------------------------------
 app.get("/api/resolve", async (req, res) => {
   const url = String(req.query.url || "").trim();
 
-  // Check URL
   if (!url) {
     return res.status(400).json({
       status: false,
@@ -46,7 +47,6 @@ app.get("/api/resolve", async (req, res) => {
     });
   }
 
-  // Validate URL
   let parsed;
 
   try {
@@ -71,7 +71,6 @@ app.get("/api/resolve", async (req, res) => {
     });
   }
 
-  // Check API key
   const apiKey = process.env.XAPIVERSE_KEY;
 
   if (!apiKey || !apiKey.trim()) {
@@ -106,10 +105,6 @@ app.get("/api/resolve", async (req, res) => {
       response.status
     );
 
-    // Debugging ke liye raw response log karein
-    console.log("Raw API Response:", JSON.stringify(response.data, null, 2));
-
-    // xAPIverse response se files nikaalein
     const data = response.data || {};
     const list = data.list || data.files || [];
 
@@ -122,10 +117,8 @@ app.get("/api/resolve", async (req, res) => {
       });
     }
 
-    // Pehli file ko map karein (agar multiple files hain toh frontend adjust karein)
     const file = list[0];
 
-    // Download URL nikaalein
     const downloadUrl =
       file.normal_dlink ||
       file.zip_dlink ||
@@ -133,14 +126,12 @@ app.get("/api/resolve", async (req, res) => {
       file.download_url ||
       null;
 
-    // Streaming URL nikaalein (fast_stream_url object ho sakta hai)
     let streamingUrl = null;
 
     if (file.fast_stream_url) {
       if (typeof file.fast_stream_url === "string") {
         streamingUrl = file.fast_stream_url;
       } else if (typeof file.fast_stream_url === "object") {
-        // 720p ko preference dein, warna pehla available stream lein
         streamingUrl =
           file.fast_stream_url["720p"] ||
           file.fast_stream_url["480p"] ||
@@ -149,22 +140,25 @@ app.get("/api/resolve", async (req, res) => {
       }
     }
 
-    // Agar streaming URL nahi mila toh download URL ko stream ke roop mein use karein
+    // अगर streaming URL नहीं मिला तो download URL का उपयोग करें
     if (!streamingUrl) {
       streamingUrl = downloadUrl;
     }
 
-    // Agar dono hi nahi mile toh error return karein
     if (!downloadUrl && !streamingUrl) {
       return res.status(200).json({
         status: false,
         success: false,
-        message: "API response received, but no stream or download URL was found. Backend field mapping is needed.",
+        message: "No stream or download URL found.",
         raw: data
       });
     }
 
-    // Frontend ke liye clean response return karein
+    // ब्राउज़र में चलाने के लिए प्रॉक्सी URL बनाएं
+    const proxyPlayUrl = streamingUrl
+      ? `/api/stream?url=${encodeURIComponent(streamingUrl)}`
+      : null;
+
     return res.status(200).json({
       status: true,
       success: true,
@@ -172,7 +166,7 @@ app.get("/api/resolve", async (req, res) => {
       size: file.size_formatted || file.size || "",
       download_url: downloadUrl,
       streaming_url: streamingUrl,
-      // Agar frontend ko quality/format chahiye toh add karein
+      proxy_url: proxyPlayUrl, // यह लिंक फ्रंटएंड के <video> में लगेगा
       quality: "720p",
       format: "mp4",
       raw: data
@@ -194,6 +188,49 @@ app.get("/api/resolve", async (req, res) => {
         error.response?.data ||
         error.message
     });
+  }
+});
+
+// ---------------------------------------------------------
+// 2. Video Streaming Proxy (CORS + Referer fix)
+// ---------------------------------------------------------
+app.get("/api/stream", async (req, res) => {
+  const videoUrl = req.query.url;
+
+  if (!videoUrl) {
+    return res.status(400).send("Video URL is required");
+  }
+
+  try {
+    const response = await axios.get(videoUrl, {
+      responseType: "stream",
+      headers: {
+        "Referer": "https://terabox.com/",
+        "Origin": "https://terabox.com",
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+      },
+      timeout: 45000,
+      maxContentLength: Infinity,
+      maxBodyLength: Infinity
+    });
+
+    // वीडियो का सही टाइप भेजें
+    res.setHeader(
+      "Content-Type",
+      response.headers["content-type"] || "video/mp4"
+    );
+
+    if (response.headers["content-length"]) {
+      res.setHeader("Content-Length", response.headers["content-length"]);
+    }
+
+    // स्ट्रीम को ब्राउज़र तक पहुंचाएं
+    response.data.pipe(res);
+
+  } catch (error) {
+    console.error("Stream proxy error:", error.message);
+    res.status(502).send("Failed to stream video: " + error.message);
   }
 });
 
